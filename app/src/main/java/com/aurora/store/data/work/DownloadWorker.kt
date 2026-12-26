@@ -10,6 +10,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
 import android.os.PowerManager
+import android.os.PowerManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.storage.StorageManager
@@ -133,6 +134,14 @@ class DownloadWorker @AssistedInject constructor(
 
     private lateinit var download: Download
     private lateinit var deliveryClient: PlayClient
+
+    private val wakeLock: PowerManager.WakeLock by lazy {
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AuroraStore:download")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private fun releaseWakeLock() = runCatching { wakeLock.release() }
 
     private val wakeLock: PowerManager.WakeLock by lazy {
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
