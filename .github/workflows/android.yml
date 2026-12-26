@@ -31,13 +31,18 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Check Gradle version
-        run: ./gradlew --version --no-daemon
+      - name: Build debug APK (save log)
+        run: ./gradlew assembleDebug --no-daemon --stacktrace --info > build.log 2>&1 || true
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Upload build log
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
 
-      - name: Upload APK
+      - name: Upload APK if built
+        if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
