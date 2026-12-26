@@ -9,6 +9,7 @@ package com.aurora.store.data.work
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+import android.os.PowerManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.storage.StorageManager
@@ -133,6 +134,14 @@ class DownloadWorker @AssistedInject constructor(
     private lateinit var download: Download
     private lateinit var deliveryClient: PlayClient
 
+    private val wakeLock: PowerManager.WakeLock by lazy {
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AuroraStore:download")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private fun releaseWakeLock() = runCatching { wakeLock.release() }
+
     private val notificationManager = context.getSystemService<NotificationManager>()!!
 
     // When the user opts out of progress notifications, the mandatory foreground notification
@@ -187,6 +196,7 @@ class DownloadWorker @AssistedInject constructor(
         // Fetch required data for download
         val packageName = inputData.getString(DownloadHelper.PACKAGE_NAME).orEmpty()
         val versionCode = inputData.getLong(DownloadHelper.VERSION_CODE, -1)
+        wakeLock.acquire(30L * 60 * 1000)
         download = runCatching {
             if (versionCode > 0) {
                 downloadDao.getDownload(packageName, versionCode)
@@ -196,11 +206,13 @@ class DownloadWorker @AssistedInject constructor(
             }
         }.getOrNull() ?: run {
             Log.i(TAG, "No download row for $packageName, nothing to do")
+            releaseWakeLock()
             return Result.success()
         }
         try {
             deliveryClient = playClientFor(download.packageName)
         } catch (exception: Exception) {
+            releaseWakeLock()
             return onFailure(exception)
         }
 
@@ -209,6 +221,7 @@ class DownloadWorker @AssistedInject constructor(
         // install() kills this process. Re-installing here would just kill the app again.
         if (download.status in installerStates) {
             Log.i(TAG, "${download.packageName} is already ${download.status}, nothing to do")
+            releaseWakeLock()
             return Result.success()
         }
 
@@ -434,6 +447,8 @@ class DownloadWorker @AssistedInject constructor(
             } catch (exception: Exception) {
                 Log.e(TAG, "Failed to install ${download.packageName}", exception)
                 onFailure(exception)
+            } finally {
+                releaseWakeLock()
             }
         }
     }
@@ -478,6 +493,7 @@ class DownloadWorker @AssistedInject constructor(
                 downloadDao.getDownload(download.packageName, download.versionCode)
             }.getOrNull()
             if (row == null) {
+                releaseWakeLock()
                 notificationManager.cancel(NOTIFICATION_ID)
                 return@withContext Result.success()
             }
@@ -500,6 +516,7 @@ class DownloadWorker @AssistedInject constructor(
                         )
                     }
                 }
+                releaseWakeLock()
                 return@withContext Result.retry()
             }
 
@@ -519,6 +536,7 @@ class DownloadWorker @AssistedInject constructor(
                 )
                 return@withContext Result.retry()
             }
+            releaseWakeLock()
             retryBudget.reset(budgetKey)
 
             if (cancelledByUser) {
@@ -564,6 +582,7 @@ class DownloadWorker @AssistedInject constructor(
 
             // Remove all notifications
             notificationManager.cancel(NOTIFICATION_ID)
+            releaseWakeLock()
 
             return@withContext Result.success()
         }
