@@ -142,14 +142,6 @@ class DownloadWorker @AssistedInject constructor(
 
     private fun releaseWakeLock() = runCatching { wakeLock.release() }
 
-    private val wakeLock: PowerManager.WakeLock by lazy {
-        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AuroraStore:download")
-            .apply { setReferenceCounted(false) }
-    }
-
-    private fun releaseWakeLock() = runCatching { wakeLock.release() }
-
     private val notificationManager = context.getSystemService<NotificationManager>()!!
 
     // When the user opts out of progress notifications, the mandatory foreground notification
