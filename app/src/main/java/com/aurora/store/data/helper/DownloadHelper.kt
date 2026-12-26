@@ -112,6 +112,9 @@ class DownloadHelper @Inject constructor(
             DownloadStatus.COMPLETED,
             DownloadStatus.INSTALLING
         )
+
+        /** How many apps may download at the same time. */
+        const val MAX_CONCURRENT_DOWNLOADS = 5
     }
 
     // Single stable StateFlow shared across consumers. Previously a `get()` accessor that
@@ -303,9 +306,6 @@ class DownloadHelper @Inject constructor(
         }.launchIn(AuroraApp.scope)
     }
 
-    /** How many apps may download at the same time. */
-    private const val MAX_CONCURRENT_DOWNLOADS = 5
-
     private fun observeDownloads() {
         downloadDao.downloads().onEach { list ->
             try {
@@ -317,8 +317,8 @@ class DownloadHelper @Inject constructor(
                 // PURCHASING/DOWNLOADING once they actually run, so the next Flow emission
                 // refills the quota from whatever is still QUEUED.
                 for (queuedDownload in queued) {
-                    if (inFlight + started >= MAX_CONCURRENT_DOWNLOADS) break
-                    Log.i(TAG, "Enqueued download worker for ${queuedDownload.packageName} (${inFlight + started} of $MAX_CONCURRENT_DOWNLOADS)")
+                    if (inFlight + started >= DownloadHelper.MAX_CONCURRENT_DOWNLOADS) break
+                    Log.i(TAG, "Enqueued download worker for ${queuedDownload.packageName} (${inFlight + started} of ${DownloadHelper.MAX_CONCURRENT_DOWNLOADS})")
                     trigger(queuedDownload)
                     started++
                 }
