@@ -112,6 +112,9 @@ class DownloadHelper @Inject constructor(
             DownloadStatus.COMPLETED,
             DownloadStatus.INSTALLING
         )
+
+        /** How many apps may download at the same time. */
+        const val MAX_CONCURRENT_DOWNLOADS = 5
     }
 
     // Single stable StateFlow shared across consumers. Previously a `get()` accessor that
@@ -306,16 +309,18 @@ class DownloadHelper @Inject constructor(
     private fun observeDownloads() {
         downloadDao.downloads().onEach { list ->
             try {
-                // Serialize downloads: only start the next queued item once nothing else is
-                // actively purchasing/downloading/verifying. Previously this only checked for
-                // DOWNLOADING, so a worker in PURCHASING/VERIFYING didn't count and a second
-                // download could start concurrently and clobber the shared notification.
-                if (list.none { it.status in DownloadStatus.processing }) {
-                    nextQueued(list)
-                        ?.let { queuedDownload ->
-                            Log.i(TAG, "Enqueued download worker for ${queuedDownload.packageName}")
-                            trigger(queuedDownload)
-                        }
+                val inFlight = list.count { it.status in DownloadStatus.processing }
+                val queued = list.filter { it.status == DownloadStatus.QUEUED }
+                var started = 0
+                // Keep up to [MAX_CONCURRENT_DOWNLOADS] apps downloading at once instead of
+                // serialising everything behind a single slot. Workers flip their row to
+                // PURCHASING/DOWNLOADING once they actually run, so the next Flow emission
+                // refills the quota from whatever is still QUEUED.
+                for (queuedDownload in queued) {
+                    if (inFlight + started >= DownloadHelper.MAX_CONCURRENT_DOWNLOADS) break
+                    Log.i(TAG, "Enqueued download worker for ${queuedDownload.packageName} (${inFlight + started} of ${DownloadHelper.MAX_CONCURRENT_DOWNLOADS})")
+                    trigger(queuedDownload)
+                    started++
                 }
             } catch (exception: Exception) {
                 Log.e(TAG, "Failed to enqueue download worker", exception)
